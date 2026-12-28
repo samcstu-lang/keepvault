@@ -73,5 +73,5 @@ Open the **Backup** tab after installing the APK:
 ---
 
 <p align="center">
-  <sub>Made with Expo, React Native, SQLite & Gemini API. Download upgrades right over your existing install — your data stays safe.</sub>
+  <sub>Vibe coded with <b>Antigravity</b> — ideas, testing & direction by <a href="https://github.com/samcstu-lang">samcstu-lang</a>.<br />Built with Expo, React Native, SQLite & Gemini API. Download upgrades right over your existing install — your data stays safe.</sub>
 </p>
