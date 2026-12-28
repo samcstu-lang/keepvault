@@ -26,6 +26,16 @@
 
 ---
 
+## Use Cases
+
+- **One home for scattered saves** — Stop juggling separate Saved tabs across Instagram, Threads, Facebook, and YouTube. Keep every tool, app, and link you want to try later in a single searchable space.
+- **Remember *why* you saved it** — AI summaries and comment insights instantly remind you what a reel, video, or thread was actually about weeks later.
+- **Build a personal toolbox** — Organize discovered GitHub repos, free websites, and AI tools into **Collections** and find them fast with **Ask Vault** chat.
+- **Beat link rot & deleted posts** — Local screenshots and captions stick around forever even if the original post disappears.
+- **Actually revisit forgotten gems** — Optional Digest Reminders resurface older saves so great finds don't stay buried.
+
+---
+
 ## How It Works
 
 <p align="center">
