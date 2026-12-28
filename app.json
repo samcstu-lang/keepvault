@@ -1,0 +1,62 @@
+{
+  "expo": {
+    "name": "KeepVault",
+    "slug": "keepvault",
+    "scheme": "keepvault",
+    "version": "1.1.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#0B0E14",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.keepvault.app"
+    },
+    "android": {
+      "package": "com.keepvault.app",
+      "softwareKeyboardLayoutMode": "resize",
+      "adaptiveIcon": {
+        "backgroundColor": "#0B0E14",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "expo-sqlite",
+      "expo-secure-store",
+      "expo-sharing",
+      "expo-web-browser",
+      [
+        "expo-share-intent",
+        {
+          "androidIntentFilters": [
+            "text/*",
+            "image/*"
+          ],
+          "androidMultiIntentFilters": [
+            "image/*"
+          ],
+          "disableIOS": true
+        }
+      ],
+      "@react-native-google-signin/google-signin",
+      "expo-notifications"
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "33266e90-c7f2-48a2-8ca1-fee0f12ac067"
+      }
+    },
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/33266e90-c7f2-48a2-8ca1-fee0f12ac067"
+    }
+  }
+}
