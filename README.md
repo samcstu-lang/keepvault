@@ -52,8 +52,8 @@ Grab the latest standalone **`KeepVault.v1.1.0.apk`** from the **Releases** page
 
 ### Reminders, Backup & Updates
 - **Revisiting Reminders / Weekly Digest (`expo-notifications`)**: Optional local **Daily**, **Every 3 days**, or **Weekly** notifications that resurface older forgotten saves—tap a notification to jump straight into that post. Includes a **Send Test Notification** button.
-- **Google Drive Backup & Restore (Native Google Sign-In)**: Uses Google Play Services (`@react-native-google-signin/google-signin`) with no browser redirect errors. Uploads, lists, and smart-merges full archives (`data.json` + all screenshots + all collections) in a `KeepVault Backups` folder on your Drive.
-- **Manual ZIP Export / Import**: Zero-setup `keepvault-backup-YYYY-MM-DD.zip` export and restore via Android's share sheet and file picker.
+- **Manual ZIP Export / Import *(Recommended — No Login Needed)***: You **do not** need to sign in with Google Drive at all. Use **Backup → Export ZIP** (choose *Save to Drive* or Files) and **Restore ZIP** anytime to back up and restore your complete archive (`data.json` + all screenshots + all collections).
+- **Google Drive Backup & Restore *(Optional — Native Google Sign-In)***: Uses Google Play Services (`@react-native-google-signin/google-signin`) to upload, list, and smart-merge full archives in a `KeepVault Backups` folder on your Drive. *(Note: Since this is a personal, unverified app, Google displays a **"Google hasn't verified this app"** warning during sign-in. You can either safely skip Drive Sign-In and use **Export ZIP / Restore ZIP** instead, or add your Gmail under Test Users in your own Google Cloud project.)*
 - **OTA Updates (`expo-updates`)**: Future JavaScript, UI, and AI prompt updates can be pushed over the air without reinstalling the APK.
 
 ---
@@ -66,9 +66,10 @@ Grab the latest standalone **`KeepVault.v1.1.0.apk`** from the **Releases** page
 2. **YouTube Top Comments (Optional, Free)**
    - In Google Cloud Console, enable **YouTube Data API v3** and create an API key.
    - Paste it in **Backup → YouTube Comments**.
-3. **Google Drive Backup & Restore (Optional)**
-   - In Google Cloud Console, enable **Google Drive API**.
-   - Configure **OAuth consent screen / Audience** and add your Gmail address under **Test users** (prevents `403: access_denied` in testing mode).
-   - Create Credentials → **OAuth Client ID → Android** with package name `com.keepvault.app` and your EAS keystore SHA-1 fingerprint.
-   - Tap **Backup → Connect Google Drive**.
-   - *(Tip: Even without OAuth setup, **Export ZIP → Save to Drive** works right away.)*
+3. **Backup & Restore — No Google Login Required**
+   - **Recommended:** Skip Google Drive Sign-In completely and use **Backup → Export ZIP** (select *Save to Drive* or save locally) and **Restore ZIP** anytime. It saves and restores **everything**—all posts, AI summaries, categories, collections, and screenshots.
+   - **Optional (One-Tap Google Drive Sync):** Because KeepVault is a personal/self-signed APK, Google Drive Sign-In displays **"Google hasn't verified this app"** (and requires your Gmail to be added as a Test User in your own Google Cloud project to avoid `403: access_denied`). If you still want direct Drive sync:
+     - Enable **Google Drive API** in Google Cloud Console.
+     - Configure **OAuth consent screen / Audience** and add your Gmail under **Test users**.
+     - Create Credentials → **OAuth Client ID → Android** with package name `com.keepvault.app` and your EAS keystore SHA-1 fingerprint.
+     - Tap **Backup → Connect Google Drive**.
