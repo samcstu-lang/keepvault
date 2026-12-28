@@ -1,10 +1,14 @@
 # KeepVault
 
-A personal, offline-first **AMOLED black** Android bookmarking app built with **Expo (React Native + TypeScript)**. Share posts, reels, videos, websites, and GitHub repos from **Instagram, Threads, Facebook, YouTube, GitHub, or any browser**, keep screenshots + captions + comments **forever on your device**, summarize and search them with **Gemini AI**, and back up everything to **Google Drive**.
+A personal, offline-first **AMOLED black** Android bookmarking app built with **Expo (React Native + TypeScript)**. Share posts, reels, videos, websites, and GitHub repos from **Instagram, Threads, Facebook, YouTube, GitHub, or any browser**, keep screenshots + captions + comments **forever on your device**, summarize and search them with **your own Gemini API key**, and back up everything anytime via portable **ZIP backups**.
+
+## Privacy First
+
+KeepVault has **no backend server and no account login**. Everything—your saved links, captions, comments, screenshots, collections, and API keys—runs and stays **locally on your phone** (with API keys encrypted in Android secure storage). AI summarization connects directly from your device to Google's Gemini API using **your own API key**, so you stay in full control of your data.
 
 ## Download
 
-Grab the latest standalone **`KeepVault.v1.1.0.apk`** from the **Releases** page on this repository, open it on your Android phone, and allow **Install unknown apps** if prompted.  
+Grab the latest standalone **`KeepVault-v1.1.0.apk`** from the **Releases** page on this repository, open it on your Android phone, and allow **Install unknown apps** if prompted.  
 *(When upgrading from an earlier version, install the new APK directly over the existing app without uninstalling—your saved posts, screenshots, collections, and API keys are preserved.)*
 
 ---
@@ -19,7 +23,7 @@ Grab the latest standalone **`KeepVault.v1.1.0.apk`** from the **Releases** page
   - **GitHub**: Automatically fetches stars, language, license, topics, social preview image, and a **README excerpt**.
   - **Instagram / Threads / Facebook / Websites**: Extracts public Open Graph titles, captions, and preview images, and strips noisy tracking parameters (`igsh`, `utm_*`, `fbclid`, etc.) for clean deduplication.
 - **In-App Browser Snapshot Fallback (`Snap Browser`)**: Open any login-walled Instagram, Threads, or Facebook post inside the built-in browser (cookies stay locally on your phone), then tap **Snap Screenshot** to capture what you see or **Grab Text** to pull visible caption/comment text.
-- **Gallery Screenshots & Fullscreen Viewer**: Attach up to 4+ screenshots per post from your gallery, view them fullscreen, or remove individual snapshots anytime.
+- **Gallery Screenshots & Fullscreen Viewer**: Attach screenshots per post from your gallery, view them fullscreen, or remove individual snapshots anytime.
 - **Permanent Offline Local Storage**: All metadata lives in **SQLite** (`expo-sqlite`) and every thumbnail/screenshot is saved permanently inside app storage (`keepvault_media/`), so nothing breaks if original posts are deleted or links rot.
 
 ### Background Queue & Reliability
@@ -52,8 +56,7 @@ Grab the latest standalone **`KeepVault.v1.1.0.apk`** from the **Releases** page
 
 ### Reminders, Backup & Updates
 - **Revisiting Reminders / Weekly Digest (`expo-notifications`)**: Optional local **Daily**, **Every 3 days**, or **Weekly** notifications that resurface older forgotten saves—tap a notification to jump straight into that post. Includes a **Send Test Notification** button.
-- **Manual ZIP Export / Import *(Recommended — No Login Needed)***: You **do not** need to sign in with Google Drive at all. Use **Backup → Export ZIP** (choose *Save to Drive* or Files) and **Restore ZIP** anytime to back up and restore your complete archive (`data.json` + all screenshots + all collections).
-- **Google Drive Backup & Restore *(Optional — Native Google Sign-In)***: Uses Google Play Services (`@react-native-google-signin/google-signin`) to upload, list, and smart-merge full archives in a `KeepVault Backups` folder on your Drive. *(Note: Since this is a personal, unverified app, Google displays a **"Google hasn't verified this app"** warning during sign-in. You can either safely skip Drive Sign-In and use **Export ZIP / Restore ZIP** instead, or add your Gmail under Test Users in your own Google Cloud project.)*
+- **Portable ZIP Backup & Restore**: Export a single self-contained `keepvault-backup-YYYY-MM-DD.zip` (`data.json` + all screenshots + all collections) via Android's share sheet (save to Files, Google Drive, or anywhere you like). Restore or smart-merge anytime on a new phone with **Restore ZIP**—no account login required.
 - **OTA Updates (`expo-updates`)**: Future JavaScript, UI, and AI prompt updates can be pushed over the air without reinstalling the APK.
 
 ---
@@ -61,15 +64,11 @@ Grab the latest standalone **`KeepVault.v1.1.0.apk`** from the **Releases** page
 ## Setup Inside the App (**Backup** Tab)
 
 1. **Gemini API Key (Free tier)**
-   - Visit https://aistudio.google.com/apikey to generate a key.
+   - Visit https://aistudio.google.com/apikey to create your own personal key.
    - Paste it in **Backup → Gemini AI Summarizer → Save Key** and tap **Test**.
 2. **YouTube Top Comments (Optional, Free)**
    - In Google Cloud Console, enable **YouTube Data API v3** and create an API key.
    - Paste it in **Backup → YouTube Comments**.
-3. **Backup & Restore — No Google Login Required**
-   - **Recommended:** Skip Google Drive Sign-In completely and use **Backup → Export ZIP** (select *Save to Drive* or save locally) and **Restore ZIP** anytime. It saves and restores **everything**—all posts, AI summaries, categories, collections, and screenshots.
-   - **Optional (One-Tap Google Drive Sync):** Because KeepVault is a personal/self-signed APK, Google Drive Sign-In displays **"Google hasn't verified this app"** (and requires your Gmail to be added as a Test User in your own Google Cloud project to avoid `403: access_denied`). If you still want direct Drive sync:
-     - Enable **Google Drive API** in Google Cloud Console.
-     - Configure **OAuth consent screen / Audience** and add your Gmail under **Test users**.
-     - Create Credentials → **OAuth Client ID → Android** with package name `com.keepvault.app` and your EAS keystore SHA-1 fingerprint.
-     - Tap **Backup → Connect Google Drive**.
+3. **Backup & Restore (ZIP)**
+   - Tap **Backup → Export ZIP** and save the archive wherever you prefer (local storage, Google Drive app, etc.).
+   - On a new phone or after a reset, tap **Restore ZIP** and pick that file to merge all your posts, AI summaries, categories, collections, and screenshots back in.

@@ -396,10 +396,7 @@ export const DEFAULT_PREFS: AppPreferences = {
   accentId: 'indigo',
   remindersEnabled: false,
   reminderFrequency: 'weekly',
-  lastDriveBackupAt: null,
   lastLocalBackupAt: null,
-  driveFolderId: null,
-  driveAccountEmail: null,
 };
 
 export async function getPreferences(): Promise<AppPreferences> {

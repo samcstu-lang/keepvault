@@ -2,12 +2,7 @@ import JSZip from 'jszip';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import * as DocumentPicker from 'expo-document-picker';
-import {
-  BackupManifest,
-  DriveBackupFile,
-  RestoreResult,
-  SavedItem,
-} from '../types';
+import { BackupManifest, RestoreResult, SavedItem } from '../types';
 import {
   getAllCollections,
   getAllItems,
@@ -16,16 +11,11 @@ import {
   upsertItem,
   updatePreferences,
 } from './db';
-import { getFreshGoogleAccessToken } from './googleAuth';
 import {
   getFilenameFromUri,
   readImageBase64,
   writeMediaBase64,
 } from './media';
-
-const DRIVE_API_BASE = 'https://www.googleapis.com/drive/v3';
-const DRIVE_UPLOAD_BASE = 'https://www.googleapis.com/upload/drive/v3';
-const BACKUP_FOLDER_NAME = 'KeepVault Backups';
 
 function formatBackupFilename(): string {
   const now = new Date();
@@ -36,7 +26,7 @@ function formatBackupFilename(): string {
   return `keepvault-backup-${stamp}.zip`;
 }
 
-/** Creates a self-contained ZIP file (data.json + all media/) inside cacheDirectory. */
+/** Creates a self-contained ZIP file (data.json + collections + all media/) inside cacheDirectory. */
 export async function buildBackupZip(): Promise<{
   uri: string;
   filename: string;
@@ -95,7 +85,7 @@ export async function buildBackupZip(): Promise<{
   return { uri, filename, itemCount: manifestItems.length, mediaCount };
 }
 
-/** Restores items and screenshots from a local backup ZIP URI (smart merge by ID & updatedAt). */
+/** Restores items, collections, and screenshots from a local backup ZIP URI (smart merge by ID & updatedAt). */
 export async function restoreFromBackupZipUri(zipUri: string): Promise<RestoreResult> {
   const base64 = await FileSystem.readAsStringAsync(zipUri, {
     encoding: FileSystem.EncodingType.Base64,
@@ -160,7 +150,10 @@ export async function restoreFromBackupZipUri(zipUri: string): Promise<RestoreRe
     if (!existing) {
       await upsertItem(mergedItem);
       added += 1;
-    } else if ((entry.updatedAt ?? 0) >= (existing.updatedAt ?? 0) || existing.imageUris.length === 0) {
+    } else if (
+      (entry.updatedAt ?? 0) >= (existing.updatedAt ?? 0) ||
+      existing.imageUris.length === 0
+    ) {
       await upsertItem(mergedItem);
       updated += 1;
     }
@@ -210,158 +203,4 @@ export async function pickAndRestoreLocalBackup(): Promise<RestoreResult | null>
   });
   if (picked.canceled || !picked.assets?.[0]?.uri) return null;
   return restoreFromBackupZipUri(picked.assets[0].uri);
-}
-
-// ---------------------------------------------------------------------------
-// Google Drive API v3 Backup & Restore (uses native Google Play Services auth)
-// ---------------------------------------------------------------------------
-
-async function getOrCreateBackupFolder(accessToken: string): Promise<string> {
-  const query = encodeURIComponent(
-    `name='${BACKUP_FOLDER_NAME}' and mimeType='application/vnd.google-apps.folder' and trashed=false`
-  );
-  const searchRes = await fetch(
-    `${DRIVE_API_BASE}/files?q=${query}&fields=files(id,name)&spaces=drive`,
-    { headers: { Authorization: `Bearer ${accessToken}` } }
-  );
-  if (!searchRes.ok) {
-    throw new Error(`Could not query Google Drive folders (${searchRes.status}).`);
-  }
-  const searchJson = await searchRes.json();
-  if (searchJson.files?.[0]?.id) {
-    return searchJson.files[0].id;
-  }
-
-  const createRes = await fetch(`${DRIVE_API_BASE}/files?fields=id`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${accessToken}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      name: BACKUP_FOLDER_NAME,
-      mimeType: 'application/vnd.google-apps.folder',
-    }),
-  });
-  if (!createRes.ok) {
-    throw new Error(`Could not create "${BACKUP_FOLDER_NAME}" folder on Google Drive.`);
-  }
-  const created = await createRes.json();
-  return created.id;
-}
-
-/** Uploads a full ZIP snapshot (database + screenshots) to Google Drive. */
-export async function uploadBackupToGoogleDrive(): Promise<{
-  file: DriveBackupFile;
-  itemCount: number;
-  mediaCount: number;
-}> {
-  const accessToken = await getFreshGoogleAccessToken();
-  const folderId = await getOrCreateBackupFolder(accessToken);
-  const { uri, filename, itemCount, mediaCount } = await buildBackupZip();
-
-  const initRes = await fetch(
-    `${DRIVE_UPLOAD_BASE}/files?uploadType=resumable&fields=id,name,createdTime,size`,
-    {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        'Content-Type': 'application/json; charset=UTF-8',
-        'X-Upload-Content-Type': 'application/zip',
-      },
-      body: JSON.stringify({
-        name: filename,
-        mimeType: 'application/zip',
-        parents: [folderId],
-        description: `KeepVault backup (${itemCount} saves, ${mediaCount} screenshots)`,
-      }),
-    }
-  );
-  if (!initRes.ok) {
-    throw new Error(`Could not start Google Drive upload (${initRes.status}).`);
-  }
-
-  const uploadUrl = initRes.headers.get('location') || initRes.headers.get('Location');
-  if (!uploadUrl) {
-    throw new Error('Google Drive did not return an upload URL.');
-  }
-
-  const uploadResult = await FileSystem.uploadAsync(uploadUrl, uri, {
-    httpMethod: 'PUT',
-    uploadType: FileSystem.FileSystemUploadType.BINARY_CONTENT,
-    headers: {
-      'Content-Type': 'application/zip',
-    },
-  });
-
-  if (uploadResult.status < 200 || uploadResult.status >= 300) {
-    throw new Error(`Google Drive upload failed (${uploadResult.status}).`);
-  }
-
-  const meta = JSON.parse(uploadResult.body || '{}');
-  await updatePreferences({
-    lastDriveBackupAt: Date.now(),
-    driveFolderId: folderId,
-  });
-
-  await FileSystem.deleteAsync(uri, { idempotent: true });
-
-  return {
-    file: {
-      id: meta.id,
-      name: meta.name || filename,
-      createdTime: meta.createdTime || new Date().toISOString(),
-      size: Number(meta.size || 0),
-    },
-    itemCount,
-    mediaCount,
-  };
-}
-
-/** Lists existing KeepVault backups stored in Google Drive. */
-export async function listGoogleDriveBackups(): Promise<DriveBackupFile[]> {
-  const accessToken = await getFreshGoogleAccessToken();
-  const folderId = await getOrCreateBackupFolder(accessToken);
-  const query = encodeURIComponent(
-    `'${folderId}' in parents and mimeType='application/zip' and trashed=false`
-  );
-  const res = await fetch(
-    `${DRIVE_API_BASE}/files?q=${query}&orderBy=createdTime desc&pageSize=20&fields=files(id,name,createdTime,size)`,
-    { headers: { Authorization: `Bearer ${accessToken}` } }
-  );
-  if (!res.ok) {
-    throw new Error(`Could not list Google Drive backups (${res.status}).`);
-  }
-  const json = await res.json();
-  return (json.files ?? []).map(
-    (f: { id: string; name: string; createdTime: string; size?: string }) => ({
-      id: f.id,
-      name: f.name,
-      createdTime: f.createdTime,
-      size: Number(f.size || 0),
-    })
-  );
-}
-
-/** Downloads a backup ZIP from Google Drive and merges it into the local vault. */
-export async function restoreFromGoogleDriveBackup(
-  fileId: string,
-  filename = 'restore.zip'
-): Promise<RestoreResult> {
-  const accessToken = await getFreshGoogleAccessToken();
-  const dest = `${FileSystem.cacheDirectory ?? FileSystem.documentDirectory}drive_${Date.now()}_${filename}`;
-  const downloadRes = await FileSystem.downloadAsync(
-    `${DRIVE_API_BASE}/files/${encodeURIComponent(fileId)}?alt=media`,
-    dest,
-    { headers: { Authorization: `Bearer ${accessToken}` } }
-  );
-  if (downloadRes.status < 200 || downloadRes.status >= 300) {
-    await FileSystem.deleteAsync(dest, { idempotent: true });
-    throw new Error(`Failed to download backup from Google Drive (${downloadRes.status}).`);
-  }
-  try {
-    return await restoreFromBackupZipUri(downloadRes.uri);
-  } finally {
-    await FileSystem.deleteAsync(dest, { idempotent: true });
-  }
 }

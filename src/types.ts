@@ -150,17 +150,7 @@ export interface AppPreferences {
   accentId: AccentId;
   remindersEnabled: boolean;
   reminderFrequency: ReminderFrequency;
-  lastDriveBackupAt: number | null;
   lastLocalBackupAt: number | null;
-  driveFolderId: string | null;
-  driveAccountEmail: string | null;
-}
-
-export interface DriveBackupFile {
-  id: string;
-  name: string;
-  createdTime: string;
-  size: number;
 }
 
 export interface BackupManifest {

@@ -16,18 +16,10 @@ import { useAccent } from '../context/AccentContext';
 import { useKeyboardHeight } from '../hooks/useKeyboardHeight';
 import {
   exportLocalBackupZip,
-  listGoogleDriveBackups,
   pickAndRestoreLocalBackup,
-  restoreFromGoogleDriveBackup,
-  uploadBackupToGoogleDrive,
 } from '../services/backup';
 import { updatePreferences } from '../services/db';
 import { testGeminiConnection } from '../services/gemini';
-import {
-  getSignedInGoogleEmail,
-  signInWithGoogleNative,
-  signOutGoogleNative,
-} from '../services/googleAuth';
 import {
   sendTestDigestNotification,
   syncDigestReminder,
@@ -42,7 +34,6 @@ import { ALL_ACCENTS, COLORS, RADIUS, SPACING } from '../theme';
 import {
   AccentId,
   AppPreferences,
-  DriveBackupFile,
   GeminiModelId,
   ReminderFrequency,
   VaultStats,
@@ -78,17 +69,11 @@ export function SettingsScreen({
   const [ytKey, setYtKeyInput] = useState('');
   const [testingAi, setTestingAi] = useState(false);
   const [busyAction, setBusyAction] = useState<string | null>(null);
-  const [googleEmail, setGoogleEmail] = useState<string | null>(prefs.driveAccountEmail);
-  const [driveBackups, setDriveBackups] = useState<DriveBackupFile[]>([]);
 
   useEffect(() => {
     (async () => {
       setGeminiKeyInput((await getGeminiApiKey()) ?? '');
       setYtKeyInput((await getYouTubeApiKey()) ?? '');
-      const email = await getSignedInGoogleEmail();
-      if (email) {
-        setGoogleEmail(email);
-      }
     })();
   }, []);
 
@@ -175,107 +160,6 @@ export function SettingsScreen({
     }
   };
 
-  const handleConnectGoogleDrive = async () => {
-    setBusyAction('Signing in with Google...');
-    try {
-      const result = await signInWithGoogleNative();
-      if (!result) return; // cancelled
-      setGoogleEmail(result.email);
-      const nextPrefs = await updatePreferences({ driveAccountEmail: result.email });
-      onPrefsChange(nextPrefs);
-      Alert.alert('Connected!', `Signed in as ${result.email}`);
-    } catch (err) {
-      Alert.alert(
-        'Google Sign-In failed',
-        err instanceof Error ? err.message : 'Could not sign in with Google.'
-      );
-    } finally {
-      setBusyAction(null);
-    }
-  };
-
-  const handleDisconnectGoogle = async () => {
-    await signOutGoogleNative();
-    setGoogleEmail(null);
-    setDriveBackups([]);
-    const nextPrefs = await updatePreferences({ driveAccountEmail: null });
-    onPrefsChange(nextPrefs);
-  };
-
-  const handleDriveBackup = async () => {
-    setBusyAction('Uploading backup to Google Drive...');
-    try {
-      const result = await uploadBackupToGoogleDrive();
-      const updated = await updatePreferences({ lastDriveBackupAt: Date.now() });
-      onPrefsChange(updated);
-      Alert.alert(
-        'Backup Complete!',
-        `Saved ${result.itemCount} posts and ${result.mediaCount} screenshots to "KeepVault Backups" in your Google Drive.`
-      );
-      const list = await listGoogleDriveBackups();
-      setDriveBackups(list);
-    } catch (err) {
-      Alert.alert(
-        'Backup failed',
-        err instanceof Error ? err.message : 'Try reconnecting Google Drive.'
-      );
-    } finally {
-      setBusyAction(null);
-    }
-  };
-
-  const handleListDriveBackups = async () => {
-    setBusyAction('Loading backups from Google Drive...');
-    try {
-      const list = await listGoogleDriveBackups();
-      setDriveBackups(list);
-      if (list.length === 0) {
-        Alert.alert(
-          'No backups yet',
-          'Tap "Backup Now" to upload your first KeepVault archive.'
-        );
-      }
-    } catch (err) {
-      Alert.alert(
-        'Could not load backups',
-        err instanceof Error ? err.message : 'Try reconnecting.'
-      );
-    } finally {
-      setBusyAction(null);
-    }
-  };
-
-  const handleRestoreDriveFile = (file: DriveBackupFile) => {
-    Alert.alert(
-      'Restore this backup?',
-      `Merge "${file.name}" (${formatBytes(file.size)}) into your vault? Existing posts won't be deleted.`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Restore',
-          onPress: async () => {
-            setBusyAction('Downloading & restoring backup...');
-            try {
-              const res = await restoreFromGoogleDriveBackup(file.id, file.name);
-              await onDataRestored();
-              Alert.alert(
-                'Restore Complete!',
-                `Added ${res.added} new posts, updated ${res.updated}, and restored ${res.mediaRestored} screenshots.`
-              );
-            } catch (err) {
-              Alert.alert(
-                'Restore failed',
-                err instanceof Error ? err.message : 'Please try again.'
-              );
-            } finally {
-              setBusyAction(null);
-            }
-          },
-        },
-      ]
-    );
-  };
-
   const handleLocalExport = async () => {
     setBusyAction('Building backup ZIP...');
     try {
@@ -284,7 +168,7 @@ export function SettingsScreen({
       onPrefsChange(updated);
       Alert.alert(
         'Backup Ready',
-        `Packaged ${res.itemCount} posts and ${res.mediaCount} screenshots into ${res.filename}. Choose "Save to Drive" or Files in the share sheet!`
+        `Packaged ${res.itemCount} posts and ${res.mediaCount} screenshots into ${res.filename}. Save it to Files, Google Drive, or anywhere you like!`
       );
     } catch (err) {
       Alert.alert(
@@ -325,23 +209,66 @@ export function SettingsScreen({
     >
       <Text style={styles.screenTitle}>Backup & AI</Text>
       <Text style={styles.screenSubtitle}>
-        Local-first storage, fast Gemini AI summaries & Google Drive sync
+        100% local & private — your own API key, zero account login
       </Text>
 
       {/* Vault Stats */}
       <View style={styles.statsGrid}>
-        <StatBox label="Saved" value={String(stats.totalItems)} icon="bookmark" color={COLORS.accent} />
+        <StatBox label="Saved" value={String(stats.totalItems)} icon="bookmark" color={accent.color} />
         <StatBox label="AI Summaries" value={String(stats.summarized)} icon="sparkles" color={COLORS.success} />
         <StatBox label="Snapshots" value={String(stats.totalImages)} icon="images" color="#F472B6" />
         <StatBox label="Disk Used" value={formatBytes(storageBytes)} icon="folder" color={COLORS.warning} />
       </View>
 
       {busyAction && (
-        <View style={styles.busyBanner}>
-          <ActivityIndicator size="small" color={COLORS.accent} />
+        <View
+          style={[
+            styles.busyBanner,
+            { backgroundColor: accent.soft, borderColor: accent.border },
+          ]}
+        >
+          <ActivityIndicator size="small" color={accent.color} />
           <Text style={styles.busyText}>{busyAction}</Text>
         </View>
       )}
+
+      {/* Backup & Restore (ZIP) */}
+      <View style={styles.card}>
+        <View style={styles.cardHeader}>
+          <Ionicons name="archive" size={18} color={COLORS.success} />
+          <Text style={styles.cardTitle}>Backup & Restore (ZIP)</Text>
+        </View>
+        <Text style={styles.helper}>
+          No login required. Export a portable ZIP containing all posts, AI summaries, categories, collections & screenshots—save it to Files, Google Drive, or anywhere safe, and restore anytime on a new phone.
+        </Text>
+
+        <View style={styles.btnRow}>
+          <Pressable
+            style={[styles.primaryBtn, { backgroundColor: accent.color }]}
+            onPress={handleLocalExport}
+            disabled={Boolean(busyAction)}
+          >
+            <Ionicons name="archive-outline" size={16} color={accent.onAccent} />
+            <Text style={[styles.primaryBtnText, { color: accent.onAccent }]}>
+              Export ZIP
+            </Text>
+          </Pressable>
+          <Pressable
+            style={styles.secondaryBtn}
+            onPress={handleLocalRestore}
+            disabled={Boolean(busyAction)}
+          >
+            <Ionicons name="download-outline" size={16} color={COLORS.text} />
+            <Text style={styles.secondaryBtnText}>Restore ZIP</Text>
+          </Pressable>
+        </View>
+
+        {prefs.lastLocalBackupAt && (
+          <Text style={styles.footnote}>
+            Last ZIP backup: {formatRelativeTime(prefs.lastLocalBackupAt)}
+          </Text>
+        )}
+      </View>
 
       {/* AMOLED Appearance & Accent Color Picker */}
       <View style={styles.card}>
@@ -386,6 +313,45 @@ export function SettingsScreen({
               </Pressable>
             );
           })}
+        </View>
+
+        <View style={styles.switchRow}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.switchTitle}>Default Dashboard View</Text>
+            <Text style={styles.switchSub}>Switch between detailed List cards or compact 2-column Grid</Text>
+          </View>
+          <View style={styles.viewTogglePill}>
+            <Pressable
+              style={[
+                styles.viewToggleOpt,
+                prefs.viewMode === 'list' && { backgroundColor: accent.color },
+              ]}
+              onPress={async () => {
+                onPrefsChange(await updatePreferences({ viewMode: 'list' }));
+              }}
+            >
+              <Ionicons
+                name="list"
+                size={15}
+                color={prefs.viewMode === 'list' ? accent.onAccent : COLORS.textMuted}
+              />
+            </Pressable>
+            <Pressable
+              style={[
+                styles.viewToggleOpt,
+                prefs.viewMode === 'grid' && { backgroundColor: accent.color },
+              ]}
+              onPress={async () => {
+                onPrefsChange(await updatePreferences({ viewMode: 'grid' }));
+              }}
+            >
+              <Ionicons
+                name="grid"
+                size={14}
+                color={prefs.viewMode === 'grid' ? accent.onAccent : COLORS.textMuted}
+              />
+            </Pressable>
+          </View>
         </View>
       </View>
 
@@ -455,11 +421,11 @@ export function SettingsScreen({
       {/* Gemini AI */}
       <View style={styles.card}>
         <View style={styles.cardHeader}>
-          <Ionicons name="sparkles" size={18} color={COLORS.accent} />
+          <Ionicons name="sparkles" size={18} color={accent.color} />
           <Text style={styles.cardTitle}>Gemini AI Summarizer</Text>
         </View>
         <Text style={styles.helper}>
-          Reads captions, comments & screenshots together and auto-assigns (or creates) categories. Summaries run in the background so you can keep sharing links!
+          Runs directly from your phone using your own Gemini API key (stored encrypted on device). Reads captions, comments & screenshots together and auto-assigns categories.
         </Text>
 
         <TextInput
@@ -473,8 +439,13 @@ export function SettingsScreen({
           secureTextEntry
         />
         <View style={styles.btnRow}>
-          <Pressable style={styles.primaryBtn} onPress={handleSaveGeminiKey}>
-            <Text style={styles.primaryBtnText}>Save Key</Text>
+          <Pressable
+            style={[styles.primaryBtn, { backgroundColor: accent.color }]}
+            onPress={handleSaveGeminiKey}
+          >
+            <Text style={[styles.primaryBtnText, { color: accent.onAccent }]}>
+              Save Key
+            </Text>
           </Pressable>
           <Pressable
             style={styles.secondaryBtn}
@@ -493,48 +464,11 @@ export function SettingsScreen({
           style={styles.linkRow}
           onPress={() => Linking.openURL('https://aistudio.google.com/apikey')}
         >
-          <Ionicons name="open-outline" size={14} color={COLORS.accent} />
-          <Text style={styles.linkText}>Get a free Gemini API key in Google AI Studio</Text>
+          <Ionicons name="open-outline" size={14} color={accent.color} />
+          <Text style={[styles.linkText, { color: accent.color }]}>
+            Get a free Gemini API key in Google AI Studio
+          </Text>
         </Pressable>
-
-        <View style={styles.switchRow}>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.switchTitle}>Default Dashboard View</Text>
-            <Text style={styles.switchSub}>Switch between detailed List cards or compact 2-column Grid</Text>
-          </View>
-          <View style={styles.viewTogglePill}>
-            <Pressable
-              style={[
-                styles.viewToggleOpt,
-                prefs.viewMode === 'list' && styles.viewToggleOptActive,
-              ]}
-              onPress={async () => {
-                onPrefsChange(await updatePreferences({ viewMode: 'list' }));
-              }}
-            >
-              <Ionicons
-                name="list"
-                size={15}
-                color={prefs.viewMode === 'list' ? COLORS.white : COLORS.textMuted}
-              />
-            </Pressable>
-            <Pressable
-              style={[
-                styles.viewToggleOpt,
-                prefs.viewMode === 'grid' && styles.viewToggleOptActive,
-              ]}
-              onPress={async () => {
-                onPrefsChange(await updatePreferences({ viewMode: 'grid' }));
-              }}
-            >
-              <Ionicons
-                name="grid"
-                size={14}
-                color={prefs.viewMode === 'grid' ? COLORS.white : COLORS.textMuted}
-              />
-            </Pressable>
-          </View>
-        </View>
 
         <View style={styles.switchRow}>
           <View style={{ flex: 1 }}>
@@ -544,7 +478,7 @@ export function SettingsScreen({
           <Switch
             value={prefs.autoSummarize}
             onValueChange={handleToggleAutoSummarize}
-            trackColor={{ false: COLORS.borderStrong, true: COLORS.accent }}
+            trackColor={{ false: COLORS.borderStrong, true: accent.color }}
             thumbColor={COLORS.white}
           />
         </View>
@@ -556,125 +490,35 @@ export function SettingsScreen({
             return (
               <Pressable
                 key={opt.id}
-                style={[styles.modelChip, active && styles.modelChipActive]}
+                style={[
+                  styles.modelChip,
+                  active && {
+                    backgroundColor: accent.color,
+                    borderColor: accent.color,
+                  },
+                ]}
                 onPress={() => handleSelectModel(opt.id)}
               >
-                <Text style={[styles.modelLabel, active && styles.modelLabelActive]}>
+                <Text
+                  style={[
+                    styles.modelLabel,
+                    active && { color: accent.onAccent },
+                  ]}
+                >
                   {opt.label}
                 </Text>
-                <Text style={[styles.modelDesc, active && { color: '#DDE5FF' }]}>
+                <Text
+                  style={[
+                    styles.modelDesc,
+                    active && { color: accent.onAccent, opacity: 0.85 },
+                  ]}
+                >
                   {opt.desc}
                 </Text>
               </Pressable>
             );
           })}
         </View>
-      </View>
-
-      {/* Google Drive Backup & Restore */}
-      <View style={styles.card}>
-        <View style={styles.cardHeader}>
-          <Ionicons name="cloud-upload" size={18} color={COLORS.success} />
-          <Text style={styles.cardTitle}>Google Drive Backup & Restore</Text>
-        </View>
-        <Text style={styles.helper}>
-          Uses native Google Play Services Sign-In — no browser redirect errors. Backups save all posts, AI summaries, categories & screenshots in a "KeepVault Backups" folder on your Drive.
-        </Text>
-
-        {googleEmail ? (
-          <>
-            <View style={styles.connectedRow}>
-              <Ionicons name="checkmark-circle" size={16} color={COLORS.success} />
-              <Text style={styles.connectedText} numberOfLines={1}>
-                Connected ({googleEmail})
-              </Text>
-              <Pressable onPress={handleDisconnectGoogle}>
-                <Text style={styles.disconnectText}>Sign out</Text>
-              </Pressable>
-            </View>
-            <View style={styles.btnRow}>
-              <Pressable
-                style={[styles.primaryBtn, { backgroundColor: COLORS.success }]}
-                onPress={handleDriveBackup}
-                disabled={Boolean(busyAction)}
-              >
-                <Ionicons name="cloud-upload-outline" size={16} color="#06281C" />
-                <Text style={[styles.primaryBtnText, { color: '#06281C' }]}>Backup Now</Text>
-              </Pressable>
-              <Pressable
-                style={styles.secondaryBtn}
-                onPress={handleListDriveBackups}
-                disabled={Boolean(busyAction)}
-              >
-                <Ionicons name="cloud-download-outline" size={16} color={COLORS.text} />
-                <Text style={styles.secondaryBtnText}>Restore</Text>
-              </Pressable>
-            </View>
-          </>
-        ) : (
-          <Pressable
-            style={styles.googleBtn}
-            onPress={handleConnectGoogleDrive}
-            disabled={Boolean(busyAction)}
-          >
-            <Ionicons name="logo-google" size={17} color={COLORS.white} />
-            <Text style={styles.primaryBtnText}>Connect Google Drive</Text>
-          </Pressable>
-        )}
-
-        {prefs.lastDriveBackupAt && (
-          <Text style={styles.footnote}>
-            Last Drive backup: {formatRelativeTime(prefs.lastDriveBackupAt)}
-          </Text>
-        )}
-
-        {driveBackups.length > 0 && (
-          <View style={styles.backupList}>
-            <Text style={styles.subHeading}>Available Drive Backups</Text>
-            {driveBackups.map((f) => (
-              <Pressable
-                key={f.id}
-                style={styles.backupItem}
-                onPress={() => handleRestoreDriveFile(f)}
-              >
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.backupName} numberOfLines={1}>{f.name}</Text>
-                  <Text style={styles.backupMeta}>
-                    {new Date(f.createdTime).toLocaleString()} • {formatBytes(f.size)}
-                  </Text>
-                </View>
-                <Ionicons name="download-outline" size={18} color={COLORS.accent} />
-              </Pressable>
-            ))}
-          </View>
-        )}
-
-        <View style={styles.divider} />
-
-        <Text style={styles.subHeading}>Manual ZIP Export / Import</Text>
-        <View style={styles.btnRow}>
-          <Pressable
-            style={styles.secondaryBtn}
-            onPress={handleLocalExport}
-            disabled={Boolean(busyAction)}
-          >
-            <Ionicons name="archive-outline" size={16} color={COLORS.text} />
-            <Text style={styles.secondaryBtnText}>Export ZIP</Text>
-          </Pressable>
-          <Pressable
-            style={styles.secondaryBtn}
-            onPress={handleLocalRestore}
-            disabled={Boolean(busyAction)}
-          >
-            <Ionicons name="download-outline" size={16} color={COLORS.text} />
-            <Text style={styles.secondaryBtnText}>Restore ZIP</Text>
-          </Pressable>
-        </View>
-        {prefs.lastLocalBackupAt && (
-          <Text style={styles.footnote}>
-            Last ZIP export: {formatRelativeTime(prefs.lastLocalBackupAt)}
-          </Text>
-        )}
       </View>
 
       {/* Optional YouTube Comments Key */}
@@ -775,9 +619,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    backgroundColor: COLORS.accentSoft,
     borderWidth: 1,
-    borderColor: COLORS.accentBorder,
     borderRadius: RADIUS.md,
     padding: 12,
     marginBottom: SPACING.md,
@@ -842,12 +684,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    backgroundColor: COLORS.accent,
     borderRadius: RADIUS.md,
     paddingVertical: 11,
   },
   primaryBtnText: {
-    color: COLORS.white,
     fontSize: 13.5,
     fontWeight: '700',
   },
@@ -877,15 +717,6 @@ const styles = StyleSheet.create({
     fontSize: 13.5,
     fontWeight: '700',
   },
-  googleBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    backgroundColor: '#2563EB',
-    borderRadius: RADIUS.md,
-    paddingVertical: 12,
-  },
   linkRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -893,7 +724,6 @@ const styles = StyleSheet.create({
     marginTop: 10,
   },
   linkText: {
-    color: COLORS.accent,
     fontSize: 12.5,
     fontWeight: '600',
   },
@@ -931,9 +761,6 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.pill,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  viewToggleOptActive: {
-    backgroundColor: COLORS.accent,
   },
   accentRow: {
     flexDirection: 'row',
@@ -976,18 +803,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 6,
     alignItems: 'center',
   },
-  modelChipActive: {
-    backgroundColor: COLORS.accent,
-    borderColor: COLORS.accent,
-  },
   modelLabel: {
     color: COLORS.text,
     fontSize: 11,
     fontWeight: '700',
     textAlign: 'center',
-  },
-  modelLabelActive: {
-    color: COLORS.white,
   },
   modelDesc: {
     color: COLORS.textMuted,
@@ -995,55 +815,9 @@ const styles = StyleSheet.create({
     marginTop: 2,
     textAlign: 'center',
   },
-  divider: {
-    height: 1,
-    backgroundColor: COLORS.border,
-    marginVertical: SPACING.md,
-  },
-  connectedRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginBottom: 10,
-  },
-  connectedText: {
-    flex: 1,
-    color: COLORS.success,
-    fontSize: 12.5,
-    fontWeight: '600',
-  },
-  disconnectText: {
-    color: COLORS.danger,
-    fontSize: 12,
-    fontWeight: '700',
-  },
   footnote: {
     color: COLORS.textMuted,
     fontSize: 11,
     marginTop: 8,
-  },
-  backupList: {
-    marginTop: SPACING.md,
-    gap: 6,
-  },
-  backupItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: COLORS.bg,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: RADIUS.md,
-    padding: 10,
-    gap: 8,
-  },
-  backupName: {
-    color: COLORS.text,
-    fontSize: 12.5,
-    fontWeight: '700',
-  },
-  backupMeta: {
-    color: COLORS.textMuted,
-    fontSize: 11,
-    marginTop: 2,
   },
 });
