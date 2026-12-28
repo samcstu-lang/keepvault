@@ -4,7 +4,7 @@ A personal, offline-first **AMOLED black** Android bookmarking app built with **
 
 ## Download
 
-Grab the latest standalone **`KeepVault-v1.1.0.apk`** from the **Releases** page on this repository, open it on your Android phone, and allow **Install unknown apps** if prompted.  
+Grab the latest standalone **`KeepVault.v1.1.0.apk`** from the **Releases** page on this repository, open it on your Android phone, and allow **Install unknown apps** if prompted.  
 *(When upgrading from an earlier version, install the new APK directly over the existing app without uninstalling—your saved posts, screenshots, collections, and API keys are preserved.)*
 
 ---
