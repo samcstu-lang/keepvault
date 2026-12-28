@@ -44,3 +44,7 @@ yarn-error.*
 *.apk
 *.aab
 *.zip
+
+# local AI editor boilerplate
+.claude/
+AGENTS.md
