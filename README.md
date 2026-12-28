@@ -1,6 +1,4 @@
-<p align="center">
-  <img src="docs/banner.jpg" alt="KeepVault — Save forever. Summarize with AI. 100% local on Android." width="100%" />
-</p>
+<h1 align="center">KeepVault</h1>
 
 <p align="center">
   <img src="https://img.shields.io/badge/Android-AMOLED_Black-000000?style=for-the-badge&logo=android&logoColor=34D399" alt="Android AMOLED" />
@@ -21,7 +19,9 @@
 ---
 
 <p align="center">
-  <img src="docs/showcase.jpg" alt="KeepVault app screens: Vault grid, AI Summary detail, and Ask Vault chat" width="100%" />
+  <img src="docs/screenshot-2.jpg" alt="KeepVault Vault Grid view in AMOLED black with Amber accent" width="38%" />
+  &nbsp;&nbsp;&nbsp;&nbsp;
+  <img src="docs/screenshot-1.jpg" alt="KeepVault Backup & AI settings with ZIP backup and AMOLED accent picker" width="38%" />
 </p>
 
 ---
