@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/samcstu-lang/keepvault/releases"><b>⬇ Download Latest APK (v1.1.0)</b></a>
+  <a href="https://github.com/samcstu-lang/keepvault/releases"><b>⬇ Download Latest APK (v1.2.0)</b></a>
 </p>
 
 ---
