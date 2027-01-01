@@ -359,6 +359,38 @@ export async function toggleItemInCollection(
   return true;
 }
 
+/** Bulk-adds multiple items to a collection without duplicating existing links. */
+export async function addItemsToCollection(
+  collectionId: string,
+  itemIds: string[]
+): Promise<number> {
+  const db = await getDb();
+  const uniqueIds = Array.from(new Set(itemIds.filter(Boolean)));
+  if (uniqueIds.length === 0) return 0;
+
+  const existingRows = await db.getAllAsync<{ item_id: string }>(
+    'SELECT item_id FROM collection_items WHERE collection_id = ?',
+    [collectionId]
+  );
+  const existingSet = new Set(existingRows.map((r) => r.item_id));
+  let added = 0;
+
+  for (const id of uniqueIds) {
+    if (!existingSet.has(id)) {
+      await db.runAsync(
+        'INSERT OR IGNORE INTO collection_items (collection_id, item_id) VALUES (?, ?)',
+        [collectionId, id]
+      );
+      added += 1;
+    }
+  }
+  await db.runAsync(
+    'UPDATE collections SET updated_at = ? WHERE id = ?',
+    [Date.now(), collectionId]
+  );
+  return added;
+}
+
 export async function getVaultStats(): Promise<VaultStats> {
   const items = await getAllItems();
   const byPlatform: Record<Platform, number> = {

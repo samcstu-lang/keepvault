@@ -1,4 +1,5 @@
 import { GeminiModelId, SavedItem } from '../types';
+import { safeSlice, sanitizeForJson } from '../utils/text';
 import { getGeminiApiKey } from './settings';
 
 const INTERACTIONS_URL = 'https://generativelanguage.googleapis.com/v1/interactions';
@@ -97,35 +98,43 @@ export async function askVaultWithGemini(
     .map((item) => {
       const parts = [
         `ID: ${item.id}`,
-        `Platform: ${item.platform} | Category: ${item.category}`,
-        `Title: ${item.title}`,
-        item.summary ? `Summary: ${item.summary}` : '',
-        item.keyPoints.length ? `KeyPoints: ${item.keyPoints.slice(0, 3).join('; ')}` : '',
-        item.commentInsights ? `Comments: ${item.commentInsights}` : '',
-        item.extractedLinks.length ? `Links: ${item.extractedLinks.slice(0, 5).join(', ')}` : '',
-        item.tags.length ? `Tags: ${item.tags.join(', ')}` : '',
-        item.caption && !item.summary ? `Caption: ${item.caption.slice(0, 260)}` : '',
+        `Platform: ${item.platform} | Category: ${sanitizeForJson(item.category)}`,
+        `Title: ${safeSlice(item.title, 120)}`,
+        item.summary ? `Summary: ${safeSlice(item.summary, 420)}` : '',
+        item.keyPoints.length
+          ? `KeyPoints: ${safeSlice(item.keyPoints.slice(0, 3).join('; '), 320)}`
+          : '',
+        item.commentInsights ? `Comments: ${safeSlice(item.commentInsights, 260)}` : '',
+        item.extractedLinks.length
+          ? `Links: ${safeSlice(item.extractedLinks.slice(0, 5).join(', '), 260)}`
+          : '',
+        item.tags.length ? `Tags: ${sanitizeForJson(item.tags.join(', '))}` : '',
+        item.caption && !item.summary
+          ? `Caption: ${safeSlice(item.caption, 260)}`
+          : '',
       ].filter(Boolean);
       return parts.join('\n');
     })
     .join('\n---\n');
 
-  const prompt = [
-    'You are the assistant inside KeepVault, a user\'s personal saved-links vault.',
-    'Answer the user\'s question using ONLY the saved items below.',
-    'Be direct, mention the exact tool/site/repo names, and include all matching item IDs in sourceIds.',
-    'If nothing matches well, politely say you could not find a matching save.',
-    '',
-    `User question: ${question}`,
-    '',
-    `Saved items (${subset.length} of ${allItems.length} total):`,
-    catalog,
-  ].join('\n');
+  const prompt = sanitizeForJson(
+    [
+      "You are the assistant inside KeepVault, a user's personal saved-links vault.",
+      "Answer the user's question using ONLY the saved items below.",
+      'Be direct, mention the exact tool/site/repo names, and include all matching item IDs in sourceIds.',
+      'If nothing matches well, politely say you could not find a matching save.',
+      '',
+      `User question: ${question}`,
+      '',
+      `Saved items (${subset.length} of ${allItems.length} total):`,
+      catalog,
+    ].join('\n')
+  );
 
   const res = await fetch(INTERACTIONS_URL, {
     method: 'POST',
     headers: {
-      'Content-Type': 'application/json',
+      'Content-Type': 'application/json; charset=utf-8',
       'x-goog-api-key': apiKey,
     },
     body: JSON.stringify({
@@ -154,7 +163,16 @@ export async function askVaultWithGemini(
   const parsedResp = JSON.parse(rawBody);
   const text = extractOutputText(parsedResp);
   const cleaned = text.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim();
-  const parsed = JSON.parse(cleaned);
+  let parsed: { answer?: unknown; sourceIds?: unknown } = {};
+  try {
+    parsed = JSON.parse(cleaned);
+  } catch {
+    // Fallback if model returned plain text instead of JSON
+    return {
+      answer: cleaned || 'I could not find a clear match for that question.',
+      sourceIds: [],
+    };
+  }
   const validIds = new Set(subset.map((i) => i.id));
 
   return {

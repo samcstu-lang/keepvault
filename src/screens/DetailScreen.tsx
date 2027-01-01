@@ -49,6 +49,7 @@ interface DetailScreenProps {
   onOpenCollectionPicker: (item: SavedItem) => void;
   onUpdate: (next: SavedItem) => Promise<void>;
   onDelete: (item: SavedItem) => Promise<void>;
+  onNotify?: (msg: string) => void;
 }
 
 export function DetailScreen({
@@ -66,6 +67,7 @@ export function DetailScreen({
   onOpenCollectionPicker,
   onUpdate,
   onDelete,
+  onNotify,
 }: DetailScreenProps) {
   const accent = useAccent();
   const keyboardHeight = useKeyboardHeight();
@@ -210,6 +212,7 @@ export function DetailScreen({
       updatedAt: Date.now(),
     });
     setEditing(false);
+    onNotify?.('Changes saved');
   };
 
   const handleChangeCategory = async (category: string) => {
@@ -218,6 +221,7 @@ export function DetailScreen({
       category,
       updatedAt: Date.now(),
     });
+    onNotify?.(`Moved to ${category}`);
   };
 
   const handleSummarize = async () => {
@@ -252,6 +256,7 @@ export function DetailScreen({
         updatedAt: Date.now(),
       };
       await onUpdate(updated);
+      onNotify?.('AI summary updated');
     } catch (err) {
       Alert.alert(
         'Summary failed',
@@ -316,6 +321,7 @@ export function DetailScreen({
         fetchStatus: 'ok',
         updatedAt: Date.now(),
       });
+      onNotify?.(`Added ${saved.length} screenshot${saved.length === 1 ? '' : 's'}`);
     }
   };
 
@@ -328,6 +334,7 @@ export function DetailScreen({
         fetchStatus: 'ok',
         updatedAt: Date.now(),
       });
+      onNotify?.('Snapshot saved');
     }
   };
 

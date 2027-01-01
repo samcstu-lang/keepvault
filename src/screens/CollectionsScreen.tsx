@@ -26,6 +26,7 @@ interface CollectionsScreenProps {
   activeCollectionId: string | null;
   onSelectCollection: (id: string | null) => void;
   onCreateCollection: (name: string, color: string) => Promise<void>;
+  onUpdateCollection: (id: string, name: string, color: string) => Promise<void>;
   onDeleteCollection: (id: string) => Promise<void>;
   onOpenItem: (item: SavedItem) => void;
   onLongPressItem: (item: SavedItem) => void;
@@ -40,6 +41,7 @@ export function CollectionsScreen({
   activeCollectionId,
   onSelectCollection,
   onCreateCollection,
+  onUpdateCollection,
   onDeleteCollection,
   onOpenItem,
   onLongPressItem,
@@ -49,8 +51,22 @@ export function CollectionsScreen({
   const accent = useAccent();
   const keyboardHeight = useKeyboardHeight();
   const [createOpen, setCreateOpen] = useState(false);
+  const [editingCollection, setEditingCollection] = useState<Collection | null>(null);
   const [name, setName] = useState('');
   const [pickedColor, setPickedColor] = useState(ALL_ACCENTS[0].color);
+
+  const openEditDialog = (col: Collection) => {
+    setEditingCollection(col);
+    setName(col.name);
+    setPickedColor(col.color || accent.color);
+    setCreateOpen(true);
+  };
+
+  const closeDialog = () => {
+    setCreateOpen(false);
+    setEditingCollection(null);
+    setName('');
+  };
 
   const itemsById = useMemo(() => {
     const m = new Map<string, SavedItem>();
@@ -62,13 +78,76 @@ export function CollectionsScreen({
     ? collections.find((c) => c.id === activeCollectionId) ?? null
     : null;
 
-  const handleCreate = async () => {
+  const handleSaveDialog = async () => {
     const clean = name.trim();
     if (!clean) return;
-    await onCreateCollection(clean, pickedColor);
-    setName('');
-    setCreateOpen(false);
+    if (editingCollection) {
+      await onUpdateCollection(editingCollection.id, clean, pickedColor);
+    } else {
+      await onCreateCollection(clean, pickedColor);
+    }
+    closeDialog();
   };
+
+  const folderDialog = (
+    <Modal visible={createOpen} transparent animationType="fade" onRequestClose={closeDialog}>
+      <Pressable
+        style={[
+          styles.backdrop,
+          keyboardHeight > 0 && { paddingBottom: keyboardHeight },
+        ]}
+        onPress={closeDialog}
+      >
+        <Pressable style={styles.dialog} onPress={(e) => e.stopPropagation()}>
+          <Text style={styles.dialogTitle}>
+            {editingCollection ? 'Edit Collection' : 'New Collection'}
+          </Text>
+          <TextInput
+            style={styles.input}
+            value={name}
+            onChangeText={setName}
+            placeholder="Collection name..."
+            placeholderTextColor={COLORS.textMuted}
+            returnKeyType="done"
+            onSubmitEditing={() => void handleSaveDialog()}
+            autoFocus
+          />
+          <Text style={styles.colorLabel}>Folder Color</Text>
+          <View style={styles.colorRow}>
+            {ALL_ACCENTS.map((preset) => (
+              <Pressable
+                key={preset.id}
+                style={[
+                  styles.swatch,
+                  { backgroundColor: preset.color },
+                  pickedColor === preset.color && styles.swatchActive,
+                ]}
+                onPress={() => setPickedColor(preset.color)}
+              />
+            ))}
+          </View>
+          <View style={styles.dialogBtns}>
+            <Pressable style={styles.cancelBtn} onPress={closeDialog}>
+              <Text style={styles.cancelText}>Cancel</Text>
+            </Pressable>
+            <Pressable
+              style={[
+                styles.confirmBtn,
+                { backgroundColor: accent.color },
+                !name.trim() && { opacity: 0.45 },
+              ]}
+              onPress={() => void handleSaveDialog()}
+              disabled={!name.trim()}
+            >
+              <Text style={[styles.confirmText, { color: accent.onAccent }]}>
+                {editingCollection ? 'Save' : 'Create'}
+              </Text>
+            </Pressable>
+          </View>
+        </Pressable>
+      </Pressable>
+    </Modal>
+  );
 
   if (activeCollection) {
     const colItems = activeCollection.itemIds
@@ -94,6 +173,13 @@ export function CollectionsScreen({
               {colItems.length} {colItems.length === 1 ? 'saved item' : 'saved items'}
             </Text>
           </View>
+          <Pressable
+            style={styles.deleteBtn}
+            onPress={() => openEditDialog(activeCollection)}
+            hitSlop={8}
+          >
+            <Ionicons name="pencil-outline" size={18} color={accent.color} />
+          </Pressable>
           <Pressable
             style={styles.deleteBtn}
             onPress={() => {
@@ -150,6 +236,7 @@ export function CollectionsScreen({
             />
           }
         />
+        {folderDialog}
       </View>
     );
   }
@@ -166,6 +253,8 @@ export function CollectionsScreen({
         <Pressable
           style={[styles.newBtn, { backgroundColor: accent.color }]}
           onPress={() => {
+            setEditingCollection(null);
+            setName('');
             setPickedColor(accent.color);
             setCreateOpen(true);
           }}
@@ -193,6 +282,8 @@ export function CollectionsScreen({
                 pressed && { borderColor: col.color || accent.color },
               ]}
               onPress={() => onSelectCollection(col.id)}
+              onLongPress={() => openEditDialog(col)}
+              delayLongPress={280}
             >
               <View style={styles.mosaic}>
                 {thumbs.length > 0 ? (
@@ -251,57 +342,7 @@ export function CollectionsScreen({
         }
       />
 
-      <Modal visible={createOpen} transparent animationType="fade" onRequestClose={() => setCreateOpen(false)}>
-        <Pressable
-          style={[
-            styles.backdrop,
-            keyboardHeight > 0 && { paddingBottom: keyboardHeight },
-          ]}
-          onPress={() => setCreateOpen(false)}
-        >
-          <Pressable style={styles.dialog} onPress={(e) => e.stopPropagation()}>
-            <Text style={styles.dialogTitle}>New Collection</Text>
-            <TextInput
-              style={styles.input}
-              value={name}
-              onChangeText={setName}
-              placeholder="Collection name..."
-              placeholderTextColor={COLORS.textMuted}
-              autoFocus
-            />
-            <Text style={styles.colorLabel}>Folder Color</Text>
-            <View style={styles.colorRow}>
-              {ALL_ACCENTS.map((preset) => (
-                <Pressable
-                  key={preset.id}
-                  style={[
-                    styles.swatch,
-                    { backgroundColor: preset.color },
-                    pickedColor === preset.color && styles.swatchActive,
-                  ]}
-                  onPress={() => setPickedColor(preset.color)}
-                />
-              ))}
-            </View>
-            <View style={styles.dialogBtns}>
-              <Pressable
-                style={styles.cancelBtn}
-                onPress={() => setCreateOpen(false)}
-              >
-                <Text style={styles.cancelText}>Cancel</Text>
-              </Pressable>
-              <Pressable
-                style={[styles.confirmBtn, { backgroundColor: accent.color }]}
-                onPress={handleCreate}
-              >
-                <Text style={[styles.confirmText, { color: accent.onAccent }]}>
-                  Create
-                </Text>
-              </Pressable>
-            </View>
-          </Pressable>
-        </Pressable>
-      </Modal>
+      {folderDialog}
     </View>
   );
 }

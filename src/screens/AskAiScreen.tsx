@@ -28,24 +28,34 @@ const STARTER_PROMPTS = [
 
 interface AskAiScreenProps {
   items: SavedItem[];
+  messages: AskAiMessage[];
+  onMessagesChange: React.Dispatch<React.SetStateAction<AskAiMessage[]>>;
+  input: string;
+  onInputChange: (text: string) => void;
   geminiModel: GeminiModelId;
   hasGeminiKey: boolean;
-  onOpenItem: (item: SavedItem) => void;
+  onOpenItem: (item: SavedItem, deck: SavedItem[]) => void;
+  onSaveResultsToFolder: (itemIds: string[], suggestedName?: string) => void;
   onOpenSettings: () => void;
+  onNotify: (msg: string) => void;
 }
 
 export function AskAiScreen({
   items,
+  messages,
+  onMessagesChange,
+  input,
+  onInputChange,
   geminiModel,
   hasGeminiKey,
   onOpenItem,
+  onSaveResultsToFolder,
   onOpenSettings,
+  onNotify,
 }: AskAiScreenProps) {
   const accent = useAccent();
   const keyboardHeight = useKeyboardHeight();
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView> | null>(null);
-  const [messages, setMessages] = useState<AskAiMessage[]>([]);
-  const [input, setInput] = useState('');
   const [thinking, setThinking] = useState(false);
 
   const itemsById = useMemo(() => {
@@ -53,6 +63,16 @@ export function AskAiScreen({
     for (const item of items) m.set(item.id, item);
     return m;
   }, [items]);
+
+  const toTitleCase = (raw: string): string => {
+    const clean = raw
+      .replace(/[?!.,]+$/g, '')
+      .replace(/^(show me|find|give me|list|what are|which)\s+/i, '')
+      .trim()
+      .slice(0, 32);
+    if (!clean) return '';
+    return clean.replace(/\b\w/g, (c) => c.toUpperCase());
+  };
 
   const handleAsk = async (questionRaw?: string) => {
     const question = (questionRaw ?? input).trim();
@@ -64,8 +84,8 @@ export function AskAiScreen({
       text: question,
       createdAt: Date.now(),
     };
-    setMessages((prev) => [...prev, userMsg]);
-    setInput('');
+    onMessagesChange((prev) => [...prev, userMsg]);
+    onInputChange('');
     setThinking(true);
     setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 80);
 
@@ -75,7 +95,7 @@ export function AskAiScreen({
         items,
         geminiModel
       );
-      setMessages((prev) => [
+      onMessagesChange((prev) => [
         ...prev,
         {
           id: generateId(),
@@ -86,7 +106,7 @@ export function AskAiScreen({
         },
       ]);
     } catch (err) {
-      setMessages((prev) => [
+      onMessagesChange((prev) => [
         ...prev,
         {
           id: generateId(),
@@ -121,7 +141,10 @@ export function AskAiScreen({
         {messages.length > 0 && (
           <Pressable
             style={styles.clearBtn}
-            onPress={() => setMessages([])}
+            onPress={() => {
+              onMessagesChange([]);
+              onNotify('Search cleared');
+            }}
             hitSlop={8}
           >
             <Ionicons name="trash-outline" size={17} color={COLORS.textMuted} />
@@ -181,11 +204,16 @@ export function AskAiScreen({
             </View>
           </View>
         ) : (
-          messages.map((msg) => {
+          messages.map((msg, msgIndex) => {
             const isUser = msg.role === 'user';
             const sources = (msg.sourceIds ?? [])
               .map((id) => itemsById.get(id))
               .filter((x): x is SavedItem => Boolean(x));
+            // Use the preceding user question as a smart default folder name suggestion
+            const prevQuery =
+              !isUser && msgIndex > 0 && messages[msgIndex - 1]?.role === 'user'
+                ? toTitleCase(messages[msgIndex - 1].text)
+                : '';
 
             return (
               <View
@@ -216,12 +244,42 @@ export function AskAiScreen({
 
                 {sources.length > 0 && (
                   <View style={styles.sourcesWrap}>
-                    <Text style={styles.sourcesLabel}>Matched Saves</Text>
+                    <View style={styles.sourcesHeader}>
+                      <Text style={styles.sourcesLabel}>
+                        Matched Saves ({sources.length})
+                      </Text>
+                      <Pressable
+                        style={[
+                          styles.saveAllBtn,
+                          {
+                            backgroundColor: accent.soft,
+                            borderColor: accent.border,
+                          },
+                        ]}
+                        onPress={() =>
+                          onSaveResultsToFolder(
+                            sources.map((s) => s.id),
+                            prevQuery || undefined
+                          )
+                        }
+                      >
+                        <Ionicons
+                          name="folder-open-outline"
+                          size={13}
+                          color={accent.color}
+                        />
+                        <Text
+                          style={[styles.saveAllText, { color: accent.color }]}
+                        >
+                          Save {sources.length > 1 ? 'all' : ''} to Folder
+                        </Text>
+                      </Pressable>
+                    </View>
                     {sources.map((src) => (
                       <Pressable
                         key={src.id}
                         style={[styles.sourceCard, { borderColor: accent.border }]}
-                        onPress={() => onOpenItem(src)}
+                        onPress={() => onOpenItem(src, sources)}
                       >
                         <PlatformBadge platform={src.platform} compact />
                         <Text style={styles.sourceTitle} numberOfLines={1}>
@@ -253,7 +311,7 @@ export function AskAiScreen({
         <TextInput
           style={styles.input}
           value={input}
-          onChangeText={setInput}
+          onChangeText={onInputChange}
           placeholder="Ask about any saved link, tool, or video..."
           placeholderTextColor={COLORS.textMuted}
           returnKeyType="send"
@@ -407,12 +465,31 @@ const styles = StyleSheet.create({
     width: '100%',
     gap: 6,
   },
+  sourcesHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
   sourcesLabel: {
     color: COLORS.textMuted,
     fontSize: 10.5,
     fontWeight: '700',
     textTransform: 'uppercase',
     letterSpacing: 0.4,
+  },
+  saveAllBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    borderWidth: 1,
+    borderRadius: RADIUS.pill,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  saveAllText: {
+    fontSize: 11.5,
+    fontWeight: '700',
   },
   sourceCard: {
     flexDirection: 'row',

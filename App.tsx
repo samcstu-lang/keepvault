@@ -2,13 +2,18 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator,
   Alert,
+  Animated,
   BackHandler,
   Pressable,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
-import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import {
+  SafeAreaProvider,
+  SafeAreaView,
+  useSafeAreaInsets,
+} from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import * as Haptics from 'expo-haptics';
 import * as Notifications from 'expo-notifications';
@@ -27,6 +32,7 @@ import { SettingsScreen } from './src/screens/SettingsScreen';
 import { VaultScreen } from './src/screens/VaultScreen';
 import {
   DEFAULT_PREFS,
+  addItemsToCollection,
   deleteCollectionRecord,
   deleteItemRecord,
   getAllCollections,
@@ -49,6 +55,7 @@ import { getGeminiApiKey } from './src/services/settings';
 import { COLORS, RADIUS, SPACING } from './src/theme';
 import {
   AppPreferences,
+  AskAiMessage,
   Collection,
   QueueSnapshot,
   SavedItem,
@@ -92,6 +99,7 @@ function KeepVaultShell({
   setPrefs: React.Dispatch<React.SetStateAction<AppPreferences>>;
 }) {
   const accent = useAccent();
+  const insets = useSafeAreaInsets();
   const keyboardHeight = useKeyboardHeight();
   const { hasShareIntent, shareIntent, resetShareIntent } = useShareIntentContext();
 
@@ -110,6 +118,10 @@ function KeepVaultShell({
   const [refreshing, setRefreshing] = useState(false);
   const [queueSnapshot, setQueueSnapshot] = useState<QueueSnapshot>(EMPTY_QUEUE);
 
+  // Persisted Ask Vault conversation so opening a match & pressing Back keeps all results!
+  const [askMessages, setAskMessages] = useState<AskAiMessage[]>([]);
+  const [askInput, setAskInput] = useState('');
+
   // Modals
   const [addModalVisible, setAddModalVisible] = useState(false);
   const [draftUrl, setDraftUrl] = useState<string | undefined>(undefined);
@@ -117,18 +129,36 @@ function KeepVaultShell({
   const [draftImages, setDraftImages] = useState<string[] | undefined>(undefined);
   const [quickActionItem, setQuickActionItem] = useState<SavedItem | null>(null);
   const [categoryTarget, setCategoryTarget] = useState<SavedItem | null>(null);
-  const [collectionTargetId, setCollectionTargetId] = useState<string | null>(null);
+  const [collectionTargetIds, setCollectionTargetIds] = useState<string[]>([]);
+  const [collectionSuggestedName, setCollectionSuggestedName] = useState<string | undefined>(undefined);
 
   const [toast, setToast] = useState<string | null>(null);
+  const toastAnim = useRef(new Animated.Value(0)).current;
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const showToast = useCallback((message: string) => {
-    setToast(message);
-    if (toastTimer.current) clearTimeout(toastTimer.current);
-    toastTimer.current = setTimeout(() => {
-      setToast(null);
-    }, 3000);
-  }, []);
+  const showToast = useCallback(
+    (message: string) => {
+      setToast(message);
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      if (toastTimer.current) clearTimeout(toastTimer.current);
+      toastAnim.stopAnimation();
+      Animated.timing(toastAnim, {
+        toValue: 1,
+        duration: 180,
+        useNativeDriver: true,
+      }).start();
+      toastTimer.current = setTimeout(() => {
+        Animated.timing(toastAnim, {
+          toValue: 0,
+          duration: 220,
+          useNativeDriver: true,
+        }).start(({ finished }) => {
+          if (finished) setToast(null);
+        });
+      }, 2400);
+    },
+    [toastAnim]
+  );
 
   const reloadAll = useCallback(async () => {
     await ensureMediaDir();
@@ -201,8 +231,9 @@ function KeepVaultShell({
         setCategoryTarget(null);
         return true;
       }
-      if (collectionTargetId) {
-        setCollectionTargetId(null);
+      if (collectionTargetIds.length > 0) {
+        setCollectionTargetIds([]);
+        setCollectionSuggestedName(undefined);
         return true;
       }
       if (addModalVisible) {
@@ -230,7 +261,7 @@ function KeepVaultShell({
   }, [
     quickActionItem,
     categoryTarget,
-    collectionTargetId,
+    collectionTargetIds,
     addModalVisible,
     detailStack,
     tab,
@@ -320,6 +351,7 @@ function KeepVaultShell({
     );
     await setFavorite(item.id, nextFav);
     setStats(await getVaultStats());
+    showToast(nextFav ? 'Added to Starred' : 'Removed from Starred');
   };
 
   const handleUpdateItem = async (next: SavedItem) => {
@@ -332,6 +364,7 @@ function KeepVaultShell({
     await deleteItemRecord(item.id);
     setDetailStack((prev) => prev.filter((id) => id !== item.id));
     await reloadAll();
+    showToast('Post deleted');
   };
 
   const confirmDeleteItem = (item: SavedItem) => {
@@ -347,41 +380,81 @@ function KeepVaultShell({
 
   const handleCreateCollection = async (
     name: string,
-    colorOrAddItemId?: string,
-    maybeAddItemId?: string
+    colorOrItemIds?: string | string[],
+    maybeItemIds?: string[]
   ) => {
     const color =
-      colorOrAddItemId && colorOrAddItemId.startsWith('#')
-        ? colorOrAddItemId
+      typeof colorOrItemIds === 'string' && colorOrItemIds.startsWith('#')
+        ? colorOrItemIds
         : accent.color;
-    const itemIdToAdd =
-      colorOrAddItemId && !colorOrAddItemId.startsWith('#')
-        ? colorOrAddItemId
-        : maybeAddItemId;
+    const itemIdsToAdd = Array.isArray(colorOrItemIds)
+      ? colorOrItemIds
+      : maybeItemIds ?? [];
     const now = Date.now();
     const col: Collection = {
       id: generateId(),
       name,
       icon: 'folder',
       color,
-      itemIds: itemIdToAdd ? [itemIdToAdd] : [],
+      itemIds: Array.from(new Set(itemIdsToAdd)),
       createdAt: now,
       updatedAt: now,
     };
     await upsertCollection(col);
     setCollections(await getAllCollections());
-    showToast(`Created "${name}"`);
+    showToast(
+      col.itemIds.length > 0
+        ? `Created "${name}" with ${col.itemIds.length} ${col.itemIds.length === 1 ? 'item' : 'items'}`
+        : `Created folder "${name}"`
+    );
+  };
+
+  const handleUpdateCollection = async (id: string, name: string, color: string) => {
+    const existing = collections.find((c) => c.id === id);
+    if (!existing) return;
+    await upsertCollection({
+      ...existing,
+      name,
+      color,
+      updatedAt: Date.now(),
+    });
+    setCollections(await getAllCollections());
+    showToast(`Renamed to "${name}"`);
   };
 
   const handleToggleItemCollection = async (collectionId: string, itemId: string) => {
+    const col = collections.find((c) => c.id === collectionId);
     const added = await toggleItemInCollection(collectionId, itemId);
     setCollections(await getAllCollections());
-    showToast(added ? 'Added to collection' : 'Removed from collection');
+    const colLabel = col ? `"${col.name}"` : 'collection';
+    showToast(added ? `Added to ${colLabel}` : `Removed from ${colLabel}`);
+  };
+
+  const handleBulkAddToCollection = async (
+    collectionId: string,
+    itemIds: string[]
+  ): Promise<{ added: number; kept: number }> => {
+    const col = collections.find((c) => c.id === collectionId);
+    const uniqueIds = Array.from(new Set(itemIds));
+    const added = await addItemsToCollection(collectionId, uniqueIds);
+    const kept = Math.max(0, uniqueIds.length - added);
+    setCollections(await getAllCollections());
+    const colLabel = col ? `"${col.name}"` : 'folder';
+    if (added > 0 && kept > 0) {
+      showToast(`Synced ${colLabel}: +${added} new (${kept} already kept)`);
+    } else if (added > 0) {
+      showToast(`Added ${added} ${added === 1 ? 'item' : 'items'} to ${colLabel}`);
+    } else {
+      showToast(`${colLabel} is already up to date (${kept} kept)`);
+    }
+    return { added, kept };
   };
 
   const handleDeleteCollection = async (id: string) => {
+    const col = collections.find((c) => c.id === id);
     await deleteCollectionRecord(id);
     setCollections(await getAllCollections());
+    showToast(col ? `Deleted folder "${col.name}"` : 'Folder deleted');
   };
 
   const handleEnqueueFromModal = async (payload: {
@@ -474,24 +547,16 @@ function KeepVaultShell({
           onNavigateNext={() => navigateDeckByOffset(1)}
           onBack={() => setDetailStack((prev) => prev.slice(0, -1))}
           onOpenRelated={(rel) => setDetailStack((prev) => [...prev, rel.id])}
-          onOpenCollectionPicker={(it) => setCollectionTargetId(it.id)}
+          onOpenCollectionPicker={(it) => {
+            setCollectionSuggestedName(undefined);
+            setCollectionTargetIds([it.id]);
+          }}
           onUpdate={handleUpdateItem}
           onDelete={handleDeleteItem}
+          onNotify={showToast}
         />
       ) : (
         <SafeAreaView style={styles.root} edges={['top', 'bottom']}>
-          {toast && (
-            <View
-              style={[
-                styles.statusToast,
-                { backgroundColor: accent.tintBg, borderColor: accent.border },
-              ]}
-            >
-              <Ionicons name="checkmark-circle" size={16} color={accent.color} />
-              <Text style={styles.statusToastText}>{toast}</Text>
-            </View>
-          )}
-
           <View style={styles.content}>
             {tab === 'vault' ? (
               <VaultScreen
@@ -519,6 +584,7 @@ function KeepVaultShell({
                 activeCollectionId={activeCollectionId}
                 onSelectCollection={setActiveCollectionId}
                 onCreateCollection={(name, color) => handleCreateCollection(name, color)}
+                onUpdateCollection={handleUpdateCollection}
                 onDeleteCollection={handleDeleteCollection}
                 onOpenItem={(item) => {
                   const col = activeCollectionId
@@ -542,10 +608,19 @@ function KeepVaultShell({
             ) : tab === 'ask' ? (
               <AskAiScreen
                 items={items}
+                messages={askMessages}
+                onMessagesChange={setAskMessages}
+                input={askInput}
+                onInputChange={setAskInput}
                 geminiModel={prefs.geminiModel}
                 hasGeminiKey={hasGeminiKey}
-                onOpenItem={(item) => openItemWithDeck(item)}
+                onOpenItem={(item, deck) => openItemWithDeck(item, deck)}
+                onSaveResultsToFolder={(ids, suggestedName) => {
+                  setCollectionSuggestedName(suggestedName);
+                  setCollectionTargetIds(ids);
+                }}
                 onOpenSettings={() => setTab('settings')}
+                onNotify={showToast}
               />
             ) : (
               <SettingsScreen
@@ -616,7 +691,10 @@ function KeepVaultShell({
           showToast('Re-queued for AI summary');
         }}
         onOpenCategoryPicker={(it) => setCategoryTarget(it)}
-        onOpenCollectionPicker={(it) => setCollectionTargetId(it.id)}
+        onOpenCollectionPicker={(it) => {
+          setCollectionSuggestedName(undefined);
+          setCollectionTargetIds([it.id]);
+        }}
         onDelete={confirmDeleteItem}
       />
 
@@ -637,15 +715,57 @@ function KeepVaultShell({
       />
 
       <CollectionPickerModal
-        visible={Boolean(collectionTargetId)}
-        itemId={collectionTargetId}
+        visible={collectionTargetIds.length > 0}
+        itemIds={collectionTargetIds}
+        suggestedName={collectionSuggestedName}
         collections={collections}
-        onClose={() => setCollectionTargetId(null)}
+        onClose={() => {
+          setCollectionTargetIds([]);
+          setCollectionSuggestedName(undefined);
+        }}
         onToggleItem={handleToggleItemCollection}
-        onCreateCollection={(name, addItemId) =>
-          handleCreateCollection(name, accent.color, addItemId)
+        onBulkAddItems={handleBulkAddToCollection}
+        onCreateCollection={(name, addItemIds) =>
+          handleCreateCollection(name, accent.color, addItemIds)
         }
       />
+
+      {/* Global Floating Top In-App Toast (always above keyboard & visible on every screen!) */}
+      {toast && (
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            styles.floatingToastWrap,
+            {
+              top: Math.max(insets.top, 12) + 8,
+              opacity: toastAnim,
+              transform: [
+                {
+                  translateY: toastAnim.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: [-20, 0],
+                  }),
+                },
+              ],
+            },
+          ]}
+        >
+          <View
+            style={[
+              styles.floatingToast,
+              {
+                backgroundColor: accent.tintBg,
+                borderColor: accent.border,
+              },
+            ]}
+          >
+            <Ionicons name="checkmark-circle" size={17} color={accent.color} />
+            <Text style={styles.statusToastText} numberOfLines={2}>
+              {toast}
+            </Text>
+          </View>
+        </Animated.View>
+      )}
     </View>
   );
 }
@@ -707,19 +827,33 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
     fontSize: 14,
   },
-  statusToast: {
+  floatingToastWrap: {
+    position: 'absolute',
+    left: 20,
+    right: 20,
+    alignItems: 'center',
+    zIndex: 999,
+  },
+  floatingToast: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 7,
-    borderBottomWidth: 1,
-    paddingVertical: 8,
-    paddingHorizontal: SPACING.lg,
+    gap: 8,
+    borderWidth: 1,
+    borderRadius: RADIUS.pill,
+    paddingVertical: 11,
+    paddingHorizontal: 18,
+    elevation: 10,
+    shadowColor: '#000',
+    shadowOpacity: 0.45,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
   },
   statusToastText: {
     color: COLORS.text,
     fontSize: 13,
     fontWeight: '700',
+    flexShrink: 1,
   },
   tabBar: {
     flexDirection: 'row',

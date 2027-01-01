@@ -4,6 +4,7 @@ import {
   GeminiModelId,
   SavedItem,
 } from '../types';
+import { safeSlice, sanitizeForJson } from '../utils/text';
 import { getMimeTypeFromUri, readImageBase64 } from './media';
 import { getGeminiApiKey } from './settings';
 
@@ -123,16 +124,16 @@ export async function summarizeItemWithGemini(
     `Existing categories (reuse if one fits well, otherwise invent a crisp 1-3 word Title Case category): ${knownCategories.join(', ')}.`,
     '',
     `Platform: ${item.platform}`,
-    `URL: ${item.url}`,
-    item.title ? `Title: ${item.title}` : '',
-    item.author ? `Author: ${item.author}` : '',
-    item.caption ? `\nCaption:\n${item.caption.slice(0, 3500)}` : '',
-    item.comments ? `\nComments:\n${item.comments.slice(0, 2500)}` : '',
-    item.notes ? `\nNotes:\n${item.notes.slice(0, 800)}` : '',
+    `URL: ${sanitizeForJson(item.url)}`,
+    item.title ? `Title: ${sanitizeForJson(item.title)}` : '',
+    item.author ? `Author: ${sanitizeForJson(item.author)}` : '',
+    item.caption ? `\nCaption:\n${safeSlice(item.caption, 3500)}` : '',
+    item.comments ? `\nComments:\n${safeSlice(item.comments, 2500)}` : '',
+    item.notes ? `\nNotes:\n${safeSlice(item.notes, 800)}` : '',
   ].filter(Boolean);
 
   const inputBlocks: InteractionContentBlock[] = [
-    { type: 'text', text: promptParts.join('\n') },
+    { type: 'text', text: sanitizeForJson(promptParts.join('\n')) },
   ];
 
   const maxImages = options?.maxImages ?? 2;
@@ -151,7 +152,7 @@ export async function summarizeItemWithGemini(
   const res = await fetch(INTERACTIONS_URL, {
     method: 'POST',
     headers: {
-      'Content-Type': 'application/json',
+      'Content-Type': 'application/json; charset=utf-8',
       'x-goog-api-key': apiKey,
     },
     body: JSON.stringify({
@@ -236,7 +237,7 @@ export async function testGeminiConnection(
   const res = await fetch(INTERACTIONS_URL, {
     method: 'POST',
     headers: {
-      'Content-Type': 'application/json',
+      'Content-Type': 'application/json; charset=utf-8',
       'x-goog-api-key': apiKey,
     },
     body: JSON.stringify({
